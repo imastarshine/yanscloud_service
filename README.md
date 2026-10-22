@@ -2,22 +2,68 @@
 
 [English version](README_EN.md)
 
-* Это проект для автоматического скачивания вашей музыки из Soundcloud на ваш Яндекс.Диск.
+Этот проект автоматически скачивает ваши лайки из Soundcloud и загружает их в удалённое хранилище через rclone. В примерах ниже используется Яндекс.Диск, но подойдёт любой remote, который поддерживает rclone.
 
-Скрипт мониторит ваш аккаунт Soundcloud на наличие новых треков. Как только появляется песня, которой еще нет в базе данных проекта, он скачивает её и загружает на ваш Яндекс.Диск.
+Скрипт следит за вашим аккаунтом Soundcloud. Когда появляется трек, которого ещё нет в базе проекта, скрипт скачивает его и загружает через rclone.
 
-Опционально проект поддерживает уведомления в Telegram, чтобы вы всегда были в курсе успешных загрузок или возникших ошибок.
+Опционально можно получать уведомления в Telegram об успешных загрузках и ошибках.
 
 ---
 
 ## Подготовка данных 🛠️
 
-Для работы скрипта необходимо собрать токены.
+Для работы нужны настроенный remote в rclone и токены Soundcloud. Telegram по желанию.
 
-### 1. Яндекс.Диск
+### 1. rclone
 
-Перейдите по ссылке ниже, подтвердите доступ и скопируйте полученный `YADISK_TOKEN`:
+Скрипт не обращается к Яндекс.Диску напрямую, он вызывает rclone. Поэтому rclone должен быть установлен и настроен.
+
+Установка на Linux:
+
+```bash
+sudo -s
+curl https://rclone.org/install.sh | sudo bash -s beta
+```
+
+Параметр `beta` нужен для опции `app_folder = true`, которая появилась в свежих версиях rclone. Если она вам не нужна, ставьте стабильную версию:
+
+```bash
+curl https://rclone.org/install.sh | sudo bash
+```
+
+Самый простой способ настроить Яндекс.Диск: создать конфиг вручную.
+
+```bash
+mkdir -p ~/.config/rclone
+nano ~/.config/rclone/rclone.conf
+```
+
+Вставьте:
+
+```ini
+[yadisk_soundcloud]
+type = yandex
+client_id = 18d5b110a4914b40a0dcd6ada14292ed
+app_folder = true
+token = {"access_token":"y0__","token_type":"OAuth","refresh_token":"unused","expiry":"2099-01-01T00:00:00Z"}
+```
+
+Вместо `y0__` подставьте токен, который получите по ссылке:
 [Получить токен Яндекс.Диска (ТЫК)](https://oauth.yandex.ru/authorize?response_type=token&client_id=18d5b110a4914b40a0dcd6ada14292ed)
+
+Остальное оставьте как есть. `refresh_token` в этой схеме не используется, а срок действия выставлен в 2099 год.
+
+С `app_folder = true` файлы попадут в папку приложения на Яндекс.Диске. Имя в квадратных скобках (`yadisk_soundcloud`) понадобится в `RCLONE_REMOTE_PATH`.
+
+Если у вас другой провайдер или не хочется править файл руками, запустите `rclone config` и создайте remote через мастер.
+
+Проверка:
+
+```bash
+rclone lsd yadisk_soundcloud:
+```
+
+Команда должна вывести список папок без ошибок.
 
 ### 2. Soundcloud (AUTH_TOKEN и CLIENT_ID)
 
@@ -30,8 +76,8 @@
 
 1. Перейдите на вкладку **Network** (Сеть).
 2. Обновите страницу и выберите любой запрос.
-3. Найдите заголовок `Authorization`. Значение, начинающееся с `OAuth...` — это ваш **AUTH_TOKEN**.
-4. В поле поиска во вкладке Network введите `client_id`. Скопируйте значение этого параметра — это ваш **CLIENT_ID**.
+3. Найдите заголовок `Authorization`. Значение, начинающееся с `OAuth...`, это ваш **AUTH_TOKEN**.
+4. В поле поиска во вкладке Network введите `client_id`. Скопируйте значение этого параметра, это ваш **CLIENT_ID**.
 
 ### 3. Telegram бот
 
@@ -56,17 +102,16 @@
 
 ## Настройка окружения ⚙️
 
-Проект использует файл `.env` для хранения конфиденциальных данных. Сначала создайте его на основе примера.
+Проект хранит настройки в файле `.env`. Создайте его на основе примера.
 
-**Команда для терминала:**
+**Linux / macOS:**
 
-* **Linux / macOS:**
 ```bash
 cp .env-example .env
 ```
 
+**Windows (PowerShell):**
 
-* **Windows (PowerShell):**
 ```powershell
 copy .env-example .env
 ```
@@ -76,32 +121,40 @@ copy .env-example .env
 Откройте файл `.env` любым текстовым редактором и вставьте ваши данные:
 
 ```env
-YADISK_TOKEN="ваш_токен_яндекса"
 AUTH_TOKEN="OAuth ваш_токен_soundcloud"
 CLIENT_ID="ваш_client_id_soundcloud"
-PROXY_URL="socks5h://user:pass@ip:port"
-TELEGRAM_TOKEN="ваш_токен_бота"
-TELEGRAM_CHAT_ID=0
-# Минимальное количество раз, которое трек должен появиться в ответе API, чтобы запустилось скачивание.
 MIN_TRACK_HITS_TO_DOWNLOAD=3
+MIN_TRACK_MISSES_TO_FORGET=30
+SAVE_TRACKS_IN_SYSTEM=0
+PROXY_URL="socks5h://user:pass@ip:port"
 DOWNLOAD_TIMEOUT_RETRY=3
 DOWNLOAD_TIMEOUT=180
+RCLONE_PROXY="socks5h://user:pass@ip:port"
+RCLONE_REMOTE_PATH="yadisk_soundcloud:"
+TELEGRAM_TOKEN=""
+TELEGRAM_CHAT_ID=0
 ```
 
-**Важные примечания:**
+Описание переменных:
 
-* **Прокси:** Используется исключительно для обхода ограничений при скачивании треков. Если прокси вам не нужен, просто оставьте строку пустой или не меняйте её.
-* **Telegram:** Если вы не планируете использовать уведомления, оставьте `TELEGRAM_TOKEN` и `TELEGRAM_CHAT_ID` как есть.
+* `AUTH_TOKEN`, `CLIENT_ID`: данные Soundcloud из раздела выше.
+* `MIN_TRACK_HITS_TO_DOWNLOAD`: сколько раз подряд трек должен появиться в ответе API, прежде чем скрипт начнёт его скачивать. По умолчанию `3`.
+* `MIN_TRACK_MISSES_TO_FORGET`: сколько раз подряд трек должен отсутствовать, чтобы его накопленные хиты сбросились. Это защита от треков, которые Soundcloud иногда отдаёт, хотя в медиатеке их нет. По умолчанию `30`. Один цикл занимает около 15-16 минут, поэтому 30 промахов это примерно 7.5-8 часов.
+* `SAVE_TRACKS_IN_SYSTEM`: `1` дополнительно сохраняет копию в папку `music/`, `0` только загружает через rclone.
+* `PROXY_URL`: прокси для скачивания треков с сайта-загрузчика. Если не нужен, оставьте строку пустой.
+* `DOWNLOAD_TIMEOUT_RETRY`: сколько раз повторять GET-запрос при ошибке.
+* `DOWNLOAD_TIMEOUT`: таймаут запросов в секундах.
+* `RCLONE_PROXY`: прокси для rclone. Если не нужен, оставьте строку пустой.
+* `RCLONE_REMOTE_PATH`: remote и путь в формате `remote:path`. `yadisk_soundcloud:` это корень remota, `yadisk_soundcloud:soundcloud` это папка `soundcloud` внутри него.
+* `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID`: данные бота. Если уведомления не нужны, оставьте как есть.
 
 ---
 
 ## Установка и запуск 🚀
 
-Для управления зависимостями в проекте используется **Poetry**.
+Зависимостями управляет **Poetry**. Кроме того, rclone должен быть установлен и доступен в `PATH`.
 
 ### 1. Установка зависимостей
-
-Убедитесь, что у вас установлен Poetry, и выполните команду в папке проекта:
 
 ```bash
 poetry install
@@ -109,31 +162,31 @@ poetry install
 
 ### 2. Запуск скрипта
 
-Запуск проекта осуществляется строго через файл `main.py`. Вы можете сделать это двумя способами:
+Запускать нужно именно `main.py`.
 
-**Способ 1 (через окружение poetry):**
+**Через окружение poetry:**
 
 ```bash
 poetry run python main.py
 ```
 
-**Способ 2 (активация оболочки и запуск):**
+**Через активированную оболочку:**
 
-* **Linux / macOS / Windows:**
 ```bash
 poetry shell
 python main.py
 ```
 
-### 3. Автозапуск скрипта
+### 3. Автозапуск
 
-1. **Создайте файл службы:**
+1. Создайте файл службы:
+
 ```bash
 sudo nano /etc/systemd/system/yanscloud.service
 ```
 
-2. **Вставьте следующее содержимое:**
-   *(Замените `<USER>` на ваше имя пользователя, а `<PATH>` на полный путь к папке проекта)*
+2. Вставьте конфигурацию. Замените `<USER>` на ваше имя пользователя, а `<PATH>` на полный путь к проекту:
+
 ```ini
 [Unit]
 Description=Yanscloud Service
@@ -149,24 +202,41 @@ WorkingDirectory=<PATH>
 ExecStart=<PATH>/.venv/bin/python <PATH>/main.py
 Restart=on-failure
 RestartSec=60
-RestartPreventExitStatus=45 46 47 48
+RestartPreventExitStatus=45 46
 
 [Install]
 WantedBy=multi-user.target
 ```
 
-3. **Настройка прав доступа (пропустите, если используете root):**
+Если systemd не находит `rclone`, добавьте в секцию `[Service]` путь к нему, например:
+
+```ini
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+```
+
+3. Настройте права доступа, если запускаете не от root:
+
 ```bash
-# Замените <USER> и <PATH> на ваши значения
 sudo chown -R <USER>:<USER> <PATH>
 ```
 
-4. **Активация службы:**
+4. Включите службу:
+
 ```bash
 sudo systemctl daemon-reload
 sudo systemctl enable yanscloud.service
 sudo systemctl start yanscloud.service
 
-# Просмотр логов в реальном времени:
+# Логи в реальном времени:
 sudo journalctl -u yanscloud.service -f -e
 ```
+
+---
+
+## Полезно знать 📌
+
+* `music.db`: база уже обработанных треков.
+* `music/`: локальные копии, если включён `SAVE_TRACKS_IN_SYSTEM`.
+* `logs/`: логи. Файлы старше 7 дней удаляются при запуске.
+* `app.lock`: создаётся, когда скрипт останавливается из-за ошибки. После устранения причины удалите файл, иначе скрипт не запустится снова.
+* Коды выхода `45` и `46` означают, что скрипт уже залочен. Поэтому в systemd стоит `RestartPreventExitStatus=45 46`.

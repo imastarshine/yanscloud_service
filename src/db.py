@@ -45,6 +45,9 @@ class Database:
             return await cursor.fetchone() is not None
 
     async def check_many(self, links: list[str]) -> set[str]:
+        if len(links) <= 0:
+            return set()
+
         placeholders = ', '.join(['?'] * len(links))
         query = f"SELECT link FROM music WHERE link IN ({placeholders})"
         async with self.db.execute(query, links) as cursor:

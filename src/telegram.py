@@ -1,5 +1,6 @@
 import aiogram
 import src.shared
+from src.logger import logger
 
 from aiogram.utils.formatting import Text
 
@@ -14,17 +15,20 @@ class Telegram:
         self.dp.include_router(router)
         self._initialized = False
 
-    async def send_log(self, message: Text | str):
+    async def send_log(self, message: Text):
         if not self._initialized:
             return
 
-        if isinstance(message, str):
-            await self.bot.send_sticker(
-                src.shared.TELEGRAM_CHAT_ID,
-                message
-            )
-        else:
+        try:
             await self.bot.send_message(
                 src.shared.TELEGRAM_CHAT_ID,
                 **message.as_kwargs()
             )
+        except SystemExit:
+            raise SystemExit
+        except SystemError:
+            raise SystemError
+        except KeyboardInterrupt:
+            raise KeyboardInterrupt
+        except Exception as e:
+            logger.warning(f"an excpetion occurred on sending message: {e}", exc_info=True)
